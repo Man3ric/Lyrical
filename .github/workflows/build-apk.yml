@@ -18,13 +18,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # ubuntu-latest runners have the Android SDK preinstalled.
-      # This action just makes sure cmdline-tools + platform 34 are present.
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # ubuntu-latest runners have the Android SDK preinstalled at $ANDROID_HOME.
       - name: Install SDK packages
         run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME" || ls "$ANDROID_SDK_ROOT"
+          yes | sdkmanager --licenses || true
           sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
       - name: Set up Gradle 8.7
