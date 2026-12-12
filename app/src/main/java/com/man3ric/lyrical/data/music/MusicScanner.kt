@@ -18,10 +18,12 @@ class MusicScanner(private val context: Context) {
     /**
      * @param ignoreShortSongs omit clips whose duration is 60 seconds or less.
      * @param onlyMissingLrc omit audio that already has a same-basename .lrc sidecar.
+     * @param addedAfterEpochSeconds when set, query only files MediaStore added later.
      */
     suspend fun scan(
         ignoreShortSongs: Boolean = true,
-        onlyMissingLrc: Boolean = true
+        onlyMissingLrc: Boolean = true,
+        addedAfterEpochSeconds: Long? = null
     ): List<Song> = withContext(Dispatchers.IO) {
         val songs = mutableListOf<Song>()
         // Avoid listing the same directory once per song. A large library often has
@@ -36,14 +38,22 @@ class MusicScanner(private val context: Context) {
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DATA
         )
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        val selection = if (addedAfterEpochSeconds != null && addedAfterEpochSeconds > 0L) {
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND " +
+                "${MediaStore.Audio.Media.DATE_ADDED} > ?"
+        } else {
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        }
+        val selectionArgs = addedAfterEpochSeconds
+            ?.takeIf { it > 0L }
+            ?.let { arrayOf(it.toString()) }
         val sortOrder = "${MediaStore.Audio.Media.DISPLAY_NAME} ASC"
 
         context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             projection,
             selection,
-            null,
+            selectionArgs,
             sortOrder
         )?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)

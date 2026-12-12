@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import androidx.room.Room
+import androidx.work.WorkManager
 import com.man3ric.lyrical.data.db.AppDatabase
 import com.man3ric.lyrical.data.lyrics.LrclibClient
 import com.man3ric.lyrical.data.lyrics.LyricsifyClient
@@ -37,6 +38,12 @@ class LyricalApp : Application() {
             .fallbackToDestructiveMigration()
             .build()
         sessionStore = SessionStore(this)
+        // Version 0.1.3 created an expedited/foreground work request that can remain
+        // persisted and crash the process again after restart. Cancel that legacy job once.
+        if (!sessionStore.isLegacyBackgroundWorkRecovered()) {
+            WorkManager.getInstance(this).cancelUniqueWork("lyrical-batch")
+            sessionStore.markLegacyBackgroundWorkRecovered()
+        }
         _smokedMode.value = sessionStore.getSmokedMode()
         val okHttp = NetworkModule.provideOkHttp(sessionStore)
         lyricsifyClient = LyricsifyClient(okHttp)

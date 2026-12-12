@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -38,7 +40,15 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun LyricalNavHost() {
     val navController = rememberNavController()
-    NavHost(navController = navController, startDestination = Routes.ONBOARDING) {
+    val app = LocalContext.current.applicationContext as LyricalApp
+    val startDestination = remember {
+        if (app.sessionStore.getOnboardingCompleted() || app.sessionStore.getMusicFolderUri() != null) {
+            Routes.LIBRARY
+        } else {
+            Routes.ONBOARDING
+        }
+    }
+    NavHost(navController = navController, startDestination = startDestination) {
         composable(Routes.ONBOARDING) {
             OnboardingScreen(
                 onFinished = { navController.navigate(Routes.LIBRARY) },

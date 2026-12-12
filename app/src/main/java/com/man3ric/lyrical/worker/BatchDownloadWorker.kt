@@ -38,17 +38,10 @@ class BatchDownloadWorker(
         )
         if (pending.isEmpty()) return Result.success()
 
-        pending.forEachIndexed { index, entity ->
-            setForegroundAsync(
-                ForegroundInfo(
-                    1,
-                    androidx.core.app.NotificationCompat.Builder(applicationContext, "batch")
-                        .setContentTitle("Lyrical")
-                        .setContentText("Downloading ${index + 1}/${pending.size}")
-                        .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                        .build()
-                )
-            )
+        pending.forEach { entity ->
+            // Keep this as ordinary WorkManager work. Promoting to a foreground service
+            // caused process-level crashes on Android 12–14 when the OS rejected the
+            // service type/notification state. WorkManager schedules this safely itself.
             val song = Song(
                 id = entity.id,
                 contentUri = entity.contentUri,
@@ -97,7 +90,6 @@ class BatchDownloadWorker(
     companion object {
         fun enqueue(context: Context) {
             val request = OneTimeWorkRequestBuilder<BatchDownloadWorker>()
-                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .addTag("lyrical-batch")
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(

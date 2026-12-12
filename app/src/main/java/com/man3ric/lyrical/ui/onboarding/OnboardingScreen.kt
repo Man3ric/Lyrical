@@ -63,7 +63,10 @@ fun OnboardingScreen(onFinished: () -> Unit, onLogin: () -> Unit) {
         Button(onClick = onLogin) { Text("Log in to Lyricsify") }
         Spacer(Modifier.height(8.dp))
         Button(
-            onClick = onFinished,
+            onClick = {
+                app.sessionStore.saveOnboardingCompleted(true)
+                onFinished()
+            },
             enabled = hasAudioPermission
         ) { Text("Continue to library") }
     }

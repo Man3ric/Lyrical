@@ -48,56 +48,88 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         refreshLoginState()
+        loadCachedLibrary()
     }
 
     fun refreshLoginState() {
         _state.value = _state.value.copy(isLoggedIn = app.sessionStore.isLoggedIn())
     }
 
-    fun scan() {
-        if (_state.value.isScanning) return
+    /** Show the Room cache immediately, then refresh only MediaStore additions. */
+    private fun loadCachedLibrary() {
         viewModelScope.launch {
-            _state.value = _state.value.copy(isScanning = true, message = "Scanning music…")
             try {
                 val ignoreShort = app.sessionStore.getIgnoreShortSongs()
                 val onlyMissing = app.sessionStore.getShowOnlyMissingLrc()
-                // MusicScanner performs its MediaStore query and filesystem work on Dispatchers.IO.
-                val songs = scanner.scan(
-                    ignoreShortSongs = ignoreShort,
-                    onlyMissingLrc = onlyMissing
-                )
-                val entities = songs.map { song ->
-                    SongEntity(
-                        id = song.id,
-                        contentUri = song.contentUri,
-                        fileBasename = song.fileBasename,
-                        fileName = song.fileName,
-                        folderPath = song.folderPath,
-                        metadataTitle = song.metadataTitle,
-                        metadataArtist = song.metadataArtist,
-                        metadataAlbum = song.metadataAlbum,
-                        durationMs = song.durationMs,
-                        isSelected = song.isSelected,
-                        status = if (song.hasExistingLrc) SongStatus.SKIPPED.name else SongStatus.PENDING.name,
-                        confidence = null,
-                        matchedUrl = null,
-                        matchedProvider = null,
-                        errorMessage = null,
-                        lastScannedAt = System.currentTimeMillis()
+                val savedEntities = app.db.songDao().getAll()
+                val cached = savedEntities
+                    .map { it.toSong() }
+                    .filter { !ignoreShort || it.durationMs > MusicScanner.MIN_SONG_DURATION_MS }
+                    .filter {
+                        !onlyMissing || (it.status != SongStatus.DONE && it.status != SongStatus.SKIPPED)
+                    }
+                if (savedEntities.isNotEmpty()) {
+                    _state.value = _state.value.copy(
+                        songs = cached,
+                        message = "Loaded ${cached.size} saved songs"
                     )
+                    scan()
                 }
-                // Replace the previous scan so background work respects the active filters too.
-                app.db.songDao().deleteAll()
-                app.db.songDao().upsertAll(entities)
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(message = "Could not load saved songs: ${e.message}")
+            }
+        }
+    }
+
+    fun scan() {
+        if (_state.value.isScanning) return
+        viewModelScope.launch {
+            val previousScanSeconds = app.sessionStore.getLastMusicScanEpochSeconds()
+            val incremental = previousScanSeconds > 0L
+            val scanStartedSeconds = System.currentTimeMillis() / 1000L
+            _state.value = _state.value.copy(
+                isScanning = true,
+                message = if (incremental) "Checking for new songs…" else "Scanning music…"
+            )
+            try {
+                val ignoreShort = app.sessionStore.getIgnoreShortSongs()
+                val onlyMissing = app.sessionStore.getShowOnlyMissingLrc()
+                val discovered = scanner.scan(
+                    ignoreShortSongs = ignoreShort,
+                    onlyMissingLrc = onlyMissing,
+                    addedAfterEpochSeconds = previousScanSeconds.takeIf { incremental }
+                )
+                val existingById = _state.value.songs.associateBy { it.id }
+                val newSongs = discovered.filter { it.id !in existingById }
+                val merged = if (incremental) {
+                    (existingById.values + newSongs).sortedBy { it.fileBasename.lowercase() }
+                } else {
+                    discovered
+                }
+
+                if (incremental) {
+                    app.db.songDao().upsertAll(newSongs.map { it.toEntity() })
+                } else {
+                    app.db.songDao().deleteAll()
+                    app.db.songDao().upsertAll(discovered.map { it.toEntity() })
+                }
+                // Keep a one-second overlap because MediaStore DATE_ADDED has second precision;
+                // ID de-duplication prevents duplicates while avoiding boundary misses.
+                app.sessionStore.saveLastMusicScanEpochSeconds(maxOf(0L, scanStartedSeconds - 1L))
+
                 val activeFilters = buildList {
                     if (ignoreShort) add("over 1 minute")
                     if (onlyMissing) add("missing .lrc only")
                 }.joinToString(", ")
                 _state.value = _state.value.copy(
-                    songs = songs,
+                    songs = merged,
                     isScanning = false,
-                    message = "Found ${songs.size} songs" +
-                        if (activeFilters.isBlank()) "" else " ($activeFilters)"
+                    message = if (incremental) {
+                        "Added ${newSongs.size} new songs • ${merged.size} saved"
+                    } else {
+                        "Found ${merged.size} songs" +
+                            if (activeFilters.isBlank()) "" else " ($activeFilters)"
+                    }
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -109,6 +141,43 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             }
         }
     }
+
+    private fun Song.toEntity() = SongEntity(
+        id = id,
+        contentUri = contentUri,
+        fileBasename = fileBasename,
+        fileName = fileName,
+        folderPath = folderPath,
+        metadataTitle = metadataTitle,
+        metadataArtist = metadataArtist,
+        metadataAlbum = metadataAlbum,
+        durationMs = durationMs,
+        isSelected = isSelected,
+        status = status.name,
+        confidence = confidence,
+        matchedUrl = matchedUrl,
+        matchedProvider = null,
+        errorMessage = errorMessage,
+        lastScannedAt = System.currentTimeMillis()
+    )
+
+    private fun SongEntity.toSong() = Song(
+        id = id,
+        contentUri = contentUri,
+        fileBasename = fileBasename,
+        fileName = fileName,
+        folderPath = folderPath,
+        metadataTitle = metadataTitle,
+        metadataArtist = metadataArtist,
+        metadataAlbum = metadataAlbum,
+        durationMs = durationMs,
+        hasExistingLrc = status == SongStatus.SKIPPED.name || status == SongStatus.DONE.name,
+        isSelected = isSelected,
+        status = runCatching { SongStatus.valueOf(status) }.getOrDefault(SongStatus.PENDING),
+        confidence = confidence,
+        matchedUrl = matchedUrl,
+        errorMessage = errorMessage
+    )
 
     fun setSongSelected(songId: Long, selected: Boolean) {
         _state.value = _state.value.copy(

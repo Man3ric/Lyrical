@@ -67,6 +67,28 @@ class SessionStore(context: Context) {
 
     fun getSmokedMode(): Boolean = prefs.getBoolean(KEY_SMOKED_MODE, false)
 
+    /** MediaStore DATE_ADDED is expressed as Unix epoch seconds. */
+    fun saveLastMusicScanEpochSeconds(value: Long) {
+        prefs.edit().putLong(KEY_LAST_MUSIC_SCAN_SECONDS, value).apply()
+    }
+
+    fun getLastMusicScanEpochSeconds(): Long =
+        prefs.getLong(KEY_LAST_MUSIC_SCAN_SECONDS, 0L)
+
+    fun saveOnboardingCompleted(value: Boolean) {
+        prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, value).apply()
+    }
+
+    fun getOnboardingCompleted(): Boolean =
+        prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
+
+    fun markLegacyBackgroundWorkRecovered() {
+        prefs.edit().putBoolean(KEY_WORK_RECOVERY_V5, true).apply()
+    }
+
+    fun isLegacyBackgroundWorkRecovered(): Boolean =
+        prefs.getBoolean(KEY_WORK_RECOVERY_V5, false)
+
     companion object {
         private const val KEY_COOKIE = "lyricsify_cookie"
         private const val KEY_FOLDER_URI = "music_folder_uri"
@@ -74,5 +96,8 @@ class SessionStore(context: Context) {
         private const val KEY_IGNORE_SHORT = "ignore_short_songs"
         private const val KEY_ONLY_MISSING_LRC = "show_only_missing_lrc"
         private const val KEY_SMOKED_MODE = "smoked_mode"
+        private const val KEY_LAST_MUSIC_SCAN_SECONDS = "last_music_scan_seconds"
+        private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
+        private const val KEY_WORK_RECOVERY_V5 = "work_recovery_v5"
     }
 }
