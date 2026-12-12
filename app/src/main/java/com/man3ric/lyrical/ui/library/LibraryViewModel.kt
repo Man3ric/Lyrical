@@ -12,6 +12,7 @@ import com.man3ric.lyrical.domain.model.SongStatus
 import com.man3ric.lyrical.domain.usecase.DownloadLyricsUseCase
 import com.man3ric.lyrical.domain.usecase.SearchLyricsUseCase
 import com.man3ric.lyrical.worker.BatchDownloadWorker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -45,46 +46,57 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun scan() {
+        if (_state.value.isScanning) return
         viewModelScope.launch {
-            _state.value = _state.value.copy(isScanning = true)
-            val ignoreShort = app.sessionStore.getIgnoreShortSongs()
-            val onlyMissing = app.sessionStore.getShowOnlyMissingLrc()
-            val songs = scanner.scan(
-                ignoreShortSongs = ignoreShort,
-                onlyMissingLrc = onlyMissing
-            )
-            val entities = songs.map { song ->
-                SongEntity(
-                    id = song.id,
-                    contentUri = song.contentUri,
-                    fileBasename = song.fileBasename,
-                    fileName = song.fileName,
-                    folderPath = song.folderPath,
-                    metadataTitle = song.metadataTitle,
-                    metadataArtist = song.metadataArtist,
-                    metadataAlbum = song.metadataAlbum,
-                    durationMs = song.durationMs,
-                    status = if (song.hasExistingLrc) SongStatus.SKIPPED.name else SongStatus.PENDING.name,
-                    confidence = null,
-                    matchedUrl = null,
-                    matchedProvider = null,
-                    errorMessage = null,
-                    lastScannedAt = System.currentTimeMillis()
+            _state.value = _state.value.copy(isScanning = true, message = "Scanning music…")
+            try {
+                val ignoreShort = app.sessionStore.getIgnoreShortSongs()
+                val onlyMissing = app.sessionStore.getShowOnlyMissingLrc()
+                // MusicScanner performs its MediaStore query and filesystem work on Dispatchers.IO.
+                val songs = scanner.scan(
+                    ignoreShortSongs = ignoreShort,
+                    onlyMissingLrc = onlyMissing
+                )
+                val entities = songs.map { song ->
+                    SongEntity(
+                        id = song.id,
+                        contentUri = song.contentUri,
+                        fileBasename = song.fileBasename,
+                        fileName = song.fileName,
+                        folderPath = song.folderPath,
+                        metadataTitle = song.metadataTitle,
+                        metadataArtist = song.metadataArtist,
+                        metadataAlbum = song.metadataAlbum,
+                        durationMs = song.durationMs,
+                        status = if (song.hasExistingLrc) SongStatus.SKIPPED.name else SongStatus.PENDING.name,
+                        confidence = null,
+                        matchedUrl = null,
+                        matchedProvider = null,
+                        errorMessage = null,
+                        lastScannedAt = System.currentTimeMillis()
+                    )
+                }
+                // Replace the previous scan so background work respects the active filters too.
+                app.db.songDao().deleteAll()
+                app.db.songDao().upsertAll(entities)
+                val activeFilters = buildList {
+                    if (ignoreShort) add("over 1 minute")
+                    if (onlyMissing) add("missing .lrc only")
+                }.joinToString(", ")
+                _state.value = _state.value.copy(
+                    songs = songs,
+                    isScanning = false,
+                    message = "Found ${songs.size} songs" +
+                        if (activeFilters.isBlank()) "" else " ($activeFilters)"
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    isScanning = false,
+                    message = "Scan failed: ${e.message ?: "unknown error"}"
                 )
             }
-            // Replace the previous scan so background work respects the active filters too.
-            app.db.songDao().deleteAll()
-            app.db.songDao().upsertAll(entities)
-            val activeFilters = buildList {
-                if (ignoreShort) add("over 1 minute")
-                if (onlyMissing) add("missing .lrc only")
-            }.joinToString(", ")
-            _state.value = _state.value.copy(
-                songs = songs,
-                isScanning = false,
-                message = "Found ${songs.size} songs" +
-                    if (activeFilters.isBlank()) "" else " ($activeFilters)"
-            )
         }
     }
 

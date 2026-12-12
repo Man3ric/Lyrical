@@ -6,6 +6,8 @@ import android.provider.MediaStore
 import com.man3ric.lyrical.domain.model.Song
 import com.man3ric.lyrical.domain.model.SongStatus
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Scans MediaStore for audio files and maps them to [Song] models.
@@ -17,11 +19,14 @@ class MusicScanner(private val context: Context) {
      * @param ignoreShortSongs omit clips whose duration is 60 seconds or less.
      * @param onlyMissingLrc omit audio that already has a same-basename .lrc sidecar.
      */
-    fun scan(
+    suspend fun scan(
         ignoreShortSongs: Boolean = true,
         onlyMissingLrc: Boolean = true
-    ): List<Song> {
+    ): List<Song> = withContext(Dispatchers.IO) {
         val songs = mutableListOf<Song>()
+        // Avoid listing the same directory once per song. A large library often has
+        // hundreds of tracks in a handful of folders; each folder is read only once.
+        val lrcNamesByFolder = mutableMapOf<String, Set<String>>()
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.DISPLAY_NAME,
@@ -59,7 +64,7 @@ class MusicScanner(private val context: Context) {
                 val dataPath = cursor.getString(dataCol) ?: ""
                 val folderPath = if (dataPath.isNotEmpty()) File(dataPath).parent ?: "" else ""
                 val durationMs = cursor.getLong(durCol)
-                val hasExistingLrc = hasSidecarLrc(dataPath)
+                val hasExistingLrc = hasSidecarLrc(dataPath, lrcNamesByFolder)
 
                 // Settings are applied during scanning, so ignored items are never queued for batch work.
                 if (ignoreShortSongs && durationMs <= MIN_SONG_DURATION_MS) continue
@@ -87,18 +92,25 @@ class MusicScanner(private val context: Context) {
                 )
             }
         }
-        return songs
+        songs
     }
 
-    private fun hasSidecarLrc(audioPath: String): Boolean {
+    private fun hasSidecarLrc(
+        audioPath: String,
+        lrcNamesByFolder: MutableMap<String, Set<String>>
+    ): Boolean {
         if (audioPath.isEmpty()) return false
         val audioFile = File(audioPath)
-        val expectedName = audioFile.nameWithoutExtension + ".lrc"
-        // Case-insensitive so both Song.lrc and Song.LRC count as an existing sidecar.
-        return audioFile.parentFile
-            ?.listFiles()
-            ?.any { it.isFile && it.name.equals(expectedName, ignoreCase = true) }
-            ?: false
+        val folder = audioFile.parentFile ?: return false
+        val lrcNames = lrcNamesByFolder.getOrPut(folder.absolutePath) {
+            folder.listFiles()
+                ?.asSequence()
+                ?.filter { it.isFile && it.extension.equals("lrc", ignoreCase = true) }
+                ?.map { it.name.lowercase() }
+                ?.toSet()
+                .orEmpty()
+        }
+        return (audioFile.nameWithoutExtension + ".lrc").lowercase() in lrcNames
     }
 
     /** "Artist - Title" -> (artist, title); otherwise (null, basename). */
