@@ -1,0 +1,59 @@
+package com.lyrical.data.db
+
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.Update
+
+@Entity(tableName = "songs")
+data class SongEntity(
+    @PrimaryKey val id: Long,
+    val contentUri: String,
+    val fileBasename: String,
+    val fileName: String,
+    val folderPath: String,
+    val metadataTitle: String?,
+    val metadataArtist: String?,
+    val metadataAlbum: String?,
+    val durationMs: Long,
+    val status: String,
+    val confidence: Float?,
+    val matchedUrl: String?,
+    val matchedProvider: String?,
+    val errorMessage: String?,
+    val lastScannedAt: Long
+)
+
+@Dao
+interface SongDao {
+    @Query("SELECT * FROM songs ORDER BY fileBasename COLLATE NOCASE ASC")
+    suspend fun getAll(): List<SongEntity>
+
+    @Query("SELECT * FROM songs WHERE id = :id")
+    suspend fun getById(id: Long): SongEntity?
+
+    @Query("SELECT * FROM songs WHERE status IN (:statuses)")
+    suspend fun getByStatuses(statuses: List<String>): List<SongEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(songs: List<SongEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(song: SongEntity)
+
+    @Update
+    suspend fun update(song: SongEntity)
+
+    @Query("DELETE FROM songs")
+    suspend fun deleteAll()
+}
+
+@Database(entities = [SongEntity::class], version = 1, exportSchema = false)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun songDao(): SongDao
+}
