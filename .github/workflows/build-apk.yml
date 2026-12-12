@@ -40,6 +40,17 @@ jobs:
           set -o pipefail
           gradle assembleDebug --stacktrace 2>&1 | tee build.log
 
+      - name: Publish compiler errors
+        if: failure()
+        shell: bash
+        run: |
+          echo "## Build failure" >> "$GITHUB_STEP_SUMMARY"
+          tail -n 120 build.log >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^e: |^FAILURE:|^\* What went wrong:|^[[:space:]]*> Task .* FAILED|error:' build.log \
+            | tail -n 20 \
+            | sed 's/%/%25/g; s/\r/%0D/g; s/\n/%0A/g' \
+            | while IFS= read -r line; do echo "::error::$line"; done
+
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
