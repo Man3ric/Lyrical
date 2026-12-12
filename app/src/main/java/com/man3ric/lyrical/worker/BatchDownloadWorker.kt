@@ -28,7 +28,14 @@ class BatchDownloadWorker(
             LrcWriter(applicationContext, app.sessionStore)
         )
 
-        val pending = dao.getByStatuses(listOf(SongStatus.PENDING.name, SongStatus.FAILED.name))
+        val pending = dao.getSelectedByStatuses(
+            listOf(
+                SongStatus.PENDING.name,
+                SongStatus.FAILED.name,
+                SongStatus.NOT_FOUND.name,
+                SongStatus.NEEDS_REVIEW.name
+            )
+        )
         if (pending.isEmpty()) return Result.success()
 
         pending.forEachIndexed { index, entity ->

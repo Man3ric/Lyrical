@@ -19,6 +19,7 @@ data class Song(
     val metadataAlbum: String?,
     val durationMs: Long,
     val hasExistingLrc: Boolean = false,
+    val isSelected: Boolean = true,
     val status: SongStatus = SongStatus.PENDING,
     val confidence: Float? = null,
     val matchedUrl: String? = null,

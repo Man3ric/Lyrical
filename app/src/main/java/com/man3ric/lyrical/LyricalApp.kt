@@ -1,6 +1,9 @@
 package com.man3ric.lyrical
 
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
 import androidx.room.Room
 import com.man3ric.lyrical.data.db.AppDatabase
 import com.man3ric.lyrical.data.lyrics.LrclibClient
@@ -29,6 +32,7 @@ class LyricalApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        createNotificationChannels()
         db = Room.databaseBuilder(this, AppDatabase::class.java, "lyrical.db")
             .fallbackToDestructiveMigration()
             .build()
@@ -42,5 +46,18 @@ class LyricalApp : Application() {
     fun setSmokedMode(enabled: Boolean) {
         sessionStore.saveSmokedMode(enabled)
         _smokedMode.value = enabled
+    }
+
+    private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                "batch",
+                "Lyrics downloads",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Progress for background lyrics downloads"
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
     }
 }

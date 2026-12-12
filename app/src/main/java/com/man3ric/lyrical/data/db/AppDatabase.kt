@@ -21,6 +21,7 @@ data class SongEntity(
     val metadataArtist: String?,
     val metadataAlbum: String?,
     val durationMs: Long,
+    val isSelected: Boolean = true,
     val status: String,
     val confidence: Float?,
     val matchedUrl: String?,
@@ -40,6 +41,9 @@ interface SongDao {
     @Query("SELECT * FROM songs WHERE status IN (:statuses)")
     suspend fun getByStatuses(statuses: List<String>): List<SongEntity>
 
+    @Query("SELECT * FROM songs WHERE isSelected = 1 AND status IN (:statuses)")
+    suspend fun getSelectedByStatuses(statuses: List<String>): List<SongEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(songs: List<SongEntity>)
 
@@ -49,11 +53,17 @@ interface SongDao {
     @Update
     suspend fun update(song: SongEntity)
 
+    @Query("UPDATE songs SET isSelected = :selected WHERE id = :songId")
+    suspend fun setSelected(songId: Long, selected: Boolean)
+
+    @Query("UPDATE songs SET isSelected = :selected")
+    suspend fun setAllSelected(selected: Boolean)
+
     @Query("DELETE FROM songs")
     suspend fun deleteAll()
 }
 
-@Database(entities = [SongEntity::class], version = 1, exportSchema = false)
+@Database(entities = [SongEntity::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun songDao(): SongDao
 }

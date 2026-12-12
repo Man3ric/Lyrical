@@ -7,22 +7,31 @@ import com.man3ric.lyrical.LyricalApp
 import com.man3ric.lyrical.data.db.SongEntity
 import com.man3ric.lyrical.data.music.MusicScanner
 import com.man3ric.lyrical.data.storage.LrcWriter
+import com.man3ric.lyrical.domain.model.LyricsCandidate
 import com.man3ric.lyrical.domain.model.Song
 import com.man3ric.lyrical.domain.model.SongStatus
 import com.man3ric.lyrical.domain.usecase.DownloadLyricsUseCase
 import com.man3ric.lyrical.domain.usecase.SearchLyricsUseCase
 import com.man3ric.lyrical.worker.BatchDownloadWorker
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class LibraryUiState(
     val songs: List<Song> = emptyList(),
     val isScanning: Boolean = false,
     val isLoggedIn: Boolean = false,
-    val message: String? = null
-)
+    val message: String? = null,
+    val manualSong: Song? = null,
+    val manualCandidates: List<LyricsCandidate> = emptyList(),
+    val isManualSearching: Boolean = false,
+    val manualError: String? = null
+) {
+    val selectedCount: Int get() = songs.count { it.isSelected }
+}
 
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -68,6 +77,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         metadataArtist = song.metadataArtist,
                         metadataAlbum = song.metadataAlbum,
                         durationMs = song.durationMs,
+                        isSelected = song.isSelected,
                         status = if (song.hasExistingLrc) SongStatus.SKIPPED.name else SongStatus.PENDING.name,
                         confidence = null,
                         matchedUrl = null,
@@ -100,24 +110,50 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setSongSelected(songId: Long, selected: Boolean) {
+        _state.value = _state.value.copy(
+            songs = _state.value.songs.map {
+                if (it.id == songId) it.copy(isSelected = selected) else it
+            }
+        )
+        viewModelScope.launch {
+            app.db.songDao().setSelected(songId, selected)
+        }
+    }
+
+    fun setAllSelected(selected: Boolean) {
+        _state.value = _state.value.copy(
+            songs = _state.value.songs.map { it.copy(isSelected = selected) }
+        )
+        viewModelScope.launch {
+            app.db.songDao().setAllSelected(selected)
+        }
+    }
+
     /** Hybrid batch: auto-download high-confidence, leave low-confidence as NEEDS_REVIEW. */
     fun startHybridBatch() {
         viewModelScope.launch {
             val pending = _state.value.songs.filter {
-                it.status == SongStatus.PENDING || it.status == SongStatus.FAILED
+                it.isSelected && it.status != SongStatus.DONE && it.status != SongStatus.SKIPPED
+            }
+            if (pending.isEmpty()) {
+                _state.value = _state.value.copy(message = "Check at least one song to download")
+                return@launch
             }
             var autoDone = 0
             var needsReview = 0
             for (song in pending) {
                 try {
-                    val candidates = searchUseCase.search(song)
+                    val candidates = withContext(Dispatchers.IO) { searchUseCase.search(song) }
                     val best = candidates.firstOrNull()
                     if (best == null) {
                         updateStatus(song, SongStatus.NOT_FOUND, null, null, "No match found")
                     } else if (best.confidence >= SearchLyricsUseCase.AUTO_THRESHOLD) {
-                        val ok = downloadUseCase.download(
-                            song, best, app.sessionStore.getOverwriteExisting()
-                        )
+                        val ok = withContext(Dispatchers.IO) {
+                            downloadUseCase.download(
+                                song, best, app.sessionStore.getOverwriteExisting()
+                            )
+                        }
                         if (ok) {
                             updateStatus(song, SongStatus.DONE, best.confidence, best.url, null)
                             autoDone++
@@ -142,30 +178,88 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     /** Start the WorkManager background batch (survives app close). */
     fun startBackgroundBatch() {
-        BatchDownloadWorker.enqueue(getApplication())
-        _state.value = _state.value.copy(message = "Background batch started")
+        val selectedIds = _state.value.songs.filter { it.isSelected }.map { it.id }
+        if (selectedIds.isEmpty()) {
+            _state.value = _state.value.copy(message = "Check at least one song to download")
+            return
+        }
+        viewModelScope.launch {
+            // Persist the exact current selection before WorkManager reads the database.
+            app.db.songDao().setAllSelected(false)
+            selectedIds.forEach { app.db.songDao().setSelected(it, true) }
+            BatchDownloadWorker.enqueue(getApplication())
+            _state.value = _state.value.copy(
+                message = "Background batch started for ${selectedIds.size} checked songs"
+            )
+        }
     }
 
-    fun downloadSingle(song: Song, candidateUrl: String, provider: String) {
+    /** Search one track now, then let the user confirm a candidate in the UI. */
+    fun checkTrackNow(song: Song) {
+        if (_state.value.isManualSearching) return
         viewModelScope.launch {
-            val candidate = com.man3ric.lyrical.domain.model.LyricsCandidate(
-                title = song.metadataTitle ?: "",
-                artist = song.metadataArtist ?: "",
-                url = candidateUrl,
-                provider = provider,
-                confidence = 1f
+            _state.value = _state.value.copy(
+                manualSong = song,
+                manualCandidates = emptyList(),
+                isManualSearching = true,
+                manualError = null
             )
             try {
-                val ok = downloadUseCase.download(song, candidate, app.sessionStore.getOverwriteExisting())
-                updateStatus(
-                    song,
-                    if (ok) SongStatus.DONE else SongStatus.FAILED,
-                    1f, candidateUrl, if (ok) null else "Write failed"
+                val candidates = withContext(Dispatchers.IO) { searchUseCase.search(song) }
+                _state.value = _state.value.copy(
+                    manualCandidates = candidates,
+                    isManualSearching = false,
+                    manualError = if (candidates.isEmpty()) "No lyric matches found" else null
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                updateStatus(song, SongStatus.FAILED, null, candidateUrl, e.message)
+                _state.value = _state.value.copy(
+                    isManualSearching = false,
+                    manualError = e.message ?: "Search failed"
+                )
             }
         }
+    }
+
+    /** Download the candidate explicitly confirmed by the user. */
+    fun confirmManualDownload(candidate: LyricsCandidate) {
+        val song = _state.value.manualSong ?: return
+        if (_state.value.isManualSearching) return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(isManualSearching = true, manualError = null)
+            try {
+                val ok = withContext(Dispatchers.IO) {
+                    downloadUseCase.download(song, candidate, app.sessionStore.getOverwriteExisting())
+                }
+                if (ok) {
+                    updateStatus(song, SongStatus.DONE, candidate.confidence, candidate.url, null)
+                    dismissManualDialog()
+                    _state.value = _state.value.copy(message = "Downloaded ${song.fileBasename}.lrc")
+                } else {
+                    _state.value = _state.value.copy(
+                        isManualSearching = false,
+                        manualError = "Could not write the .lrc file"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    isManualSearching = false,
+                    manualError = e.message ?: "Download failed"
+                )
+            }
+        }
+    }
+
+    fun dismissManualDialog() {
+        _state.value = _state.value.copy(
+            manualSong = null,
+            manualCandidates = emptyList(),
+            isManualSearching = false,
+            manualError = null
+        )
     }
 
     private suspend fun updateStatus(
