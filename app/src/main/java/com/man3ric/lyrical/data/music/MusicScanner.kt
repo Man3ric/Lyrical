@@ -36,6 +36,10 @@ class MusicScanner(private val context: Context) {
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.DATE_MODIFIED,
+            MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.MIME_TYPE,
             MediaStore.Audio.Media.DATA
         )
         val selection = if (addedAfterEpochSeconds != null && addedAfterEpochSeconds > 0L) {
@@ -62,6 +66,10 @@ class MusicScanner(private val context: Context) {
             val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
             val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            val addedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+            val modifiedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+            val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+            val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
             val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
 
             while (cursor.moveToNext()) {
@@ -96,6 +104,10 @@ class MusicScanner(private val context: Context) {
                         metadataArtist = metaArtist,
                         metadataAlbum = cursor.getString(albumCol),
                         durationMs = durationMs,
+                        dateAddedSeconds = cursor.getLong(addedCol),
+                        dateModifiedSeconds = cursor.getLong(modifiedCol),
+                        fileSizeBytes = cursor.getLong(sizeCol),
+                        mimeType = cursor.getString(mimeCol),
                         hasExistingLrc = hasExistingLrc,
                         status = if (hasExistingLrc) SongStatus.SKIPPED else SongStatus.PENDING
                     )

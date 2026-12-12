@@ -35,9 +35,11 @@ class LyricalApp : Application() {
         super.onCreate()
         createNotificationChannels()
         db = Room.databaseBuilder(this, AppDatabase::class.java, "lyrical.db")
+            .addMigrations(AppDatabase.MIGRATION_2_3)
             .fallbackToDestructiveMigration()
             .build()
         sessionStore = SessionStore(this)
+        sessionStore.preparePropertyMetadataBackfill()
         // Version 0.1.3 created an expedited/foreground work request that can remain
         // persisted and crash the process again after restart. Cancel that legacy job once.
         if (!sessionStore.isLegacyBackgroundWorkRecovered()) {

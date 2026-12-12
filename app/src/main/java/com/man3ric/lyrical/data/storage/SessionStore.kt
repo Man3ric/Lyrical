@@ -89,6 +89,16 @@ class SessionStore(context: Context) {
     fun isLegacyBackgroundWorkRecovered(): Boolean =
         prefs.getBoolean(KEY_WORK_RECOVERY_V5, false)
 
+    /** Forces one full metadata refresh after file-property columns were introduced. */
+    fun preparePropertyMetadataBackfill() {
+        if (!prefs.getBoolean(KEY_PROPERTY_BACKFILL_V6, false)) {
+            prefs.edit()
+                .putLong(KEY_LAST_MUSIC_SCAN_SECONDS, 0L)
+                .putBoolean(KEY_PROPERTY_BACKFILL_V6, true)
+                .apply()
+        }
+    }
+
     companion object {
         private const val KEY_COOKIE = "lyricsify_cookie"
         private const val KEY_FOLDER_URI = "music_folder_uri"
@@ -99,5 +109,6 @@ class SessionStore(context: Context) {
         private const val KEY_LAST_MUSIC_SCAN_SECONDS = "last_music_scan_seconds"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_WORK_RECOVERY_V5 = "work_recovery_v5"
+        private const val KEY_PROPERTY_BACKFILL_V6 = "property_backfill_v6"
     }
 }
