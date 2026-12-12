@@ -4,6 +4,7 @@ import com.man3ric.lyrical.domain.model.LyricsCandidate
 import com.man3ric.lyrical.domain.model.LyricsResult
 import retrofit2.Retrofit
 import retrofit2.http.GET
+import retrofit2.http.Path
 import retrofit2.http.Query
 
 /**
@@ -51,12 +52,13 @@ class LrclibClient(retrofit: Retrofit) {
     interface LrclibApi {
         @GET("api/search")
         suspend fun search(
-            @Query("artist") artist: String?,
+            @Query("artist_name") artist: String?,
             @Query("track_name") trackName: String?
         ): List<LrclibTrack>
 
-        @GET("api/get")
-        suspend fun getById(@Query("id") id: Long): LrclibTrack
+        // LRCLIB resolves IDs as a path segment, not as ?id= query data.
+        @GET("api/get/{id}")
+        suspend fun getById(@Path("id") id: Long): LrclibTrack
     }
 
     data class LrclibTrack(
