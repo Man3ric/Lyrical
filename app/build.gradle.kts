@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "com.lyrical"
+    namespace = "com.man3ric.lyrical"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.lyrical"
+        applicationId = "com.man3ric.lyrical"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

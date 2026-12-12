@@ -2,14 +2,18 @@
 
 Android app that scans your Music folder, reads each song's metadata, searches **Lyricsify** (with **LRCLIB** fallback) for synced lyrics, and saves `.lrc` files next to your audio files with the **same basename** — so your music player shows lyrics automatically.
 
+- **App name:** Lyrical
+- **Android package / application ID:** `com.man3ric.lyrical`
+
 ## How it works
 
 1. **Onboarding** — grant `READ_MEDIA_AUDIO`, pick your Music folder (SAF), log in to Lyricsify once.
 2. **Login** — a WebView opens `lyricsify.com/login`. You solve any captcha yourself. The app saves **only the session cookie** (encrypted via Android Keystore) — never your password.
-3. **Scan** — MediaStore lists all audio files; metadata (title/artist/album) is extracted with filename fallback (`"Artist - Title.mp3"`).
+3. **Scan** — MediaStore lists audio files; metadata (title/artist/album) is extracted with filename fallback (`"Artist - Title.mp3"`). By default, Lyrical ignores clips of 60 seconds or less and shows only songs without a same-basename `.lrc` in their subfolder; both filters are configurable.
 4. **Search** — Lyricsify direct slug (`/lyrics/{artist}/{title}`) first, then search-page scrape; LRCLIB API as fallback. Candidates are scored by title/artist similarity.
 5. **Hybrid batch** — matches with confidence ≥ 0.75 auto-download; lower-confidence matches are queued as **Needs review** so wrong lyrics are never saved silently.
-6. **Save** — `.lrc` is written next to the audio file as `{basename}.lrc` via SAF or direct file I/O, then MediaScanner is triggered.
+6. **Save** — `.lrc` is written next to the audio file as `{basename}.lrc` via SAF or direct file I/O.
+7. **Appearance** — optional smoked dark mode uses a low-glare charcoal palette and is remembered between launches.
 
 ## Tech stack
 
@@ -21,7 +25,7 @@ Android app that scans your Music folder, reads each song's metadata, searches *
 ## Project structure
 
 ```
-app/src/main/java/com/lyrical/
+app/src/main/java/com/man3ric/lyrical/
 ├── MainActivity.kt          # Nav host (Onboarding → Login → Library → Settings)
 ├── LyricalApp.kt            # DI container (DB, clients, session store)
 ├── data/
