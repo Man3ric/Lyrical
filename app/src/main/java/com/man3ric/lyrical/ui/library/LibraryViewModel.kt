@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.man3ric.lyrical.LyricalApp
 import com.man3ric.lyrical.data.db.SongEntity
 import com.man3ric.lyrical.data.music.MusicScanner
+import com.man3ric.lyrical.data.storage.LrcWriteResult
 import com.man3ric.lyrical.data.storage.LrcWriter
 import com.man3ric.lyrical.domain.model.LyricsCandidate
 import com.man3ric.lyrical.domain.model.Song
@@ -20,6 +21,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+data class DownloadConfirmation(
+    val songName: String,
+    val savedPath: String,
+    val bytesWritten: Int,
+    val alreadyExisted: Boolean = false
+)
+
 data class LibraryUiState(
     val songs: List<Song> = emptyList(),
     val isScanning: Boolean = false,
@@ -28,7 +36,8 @@ data class LibraryUiState(
     val manualSong: Song? = null,
     val manualCandidates: List<LyricsCandidate> = emptyList(),
     val isManualSearching: Boolean = false,
-    val manualError: String? = null
+    val manualError: String? = null,
+    val downloadConfirmation: DownloadConfirmation? = null
 ) {
     val selectedCount: Int get() = songs.count { it.isSelected }
 }
@@ -226,16 +235,23 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     if (best == null) {
                         updateStatus(song, SongStatus.NOT_FOUND, null, null, "No match found")
                     } else if (best.confidence >= SearchLyricsUseCase.AUTO_THRESHOLD) {
-                        val ok = withContext(Dispatchers.IO) {
+                        val writeResult = withContext(Dispatchers.IO) {
                             downloadUseCase.download(
                                 song, best, app.sessionStore.getOverwriteExisting()
                             )
                         }
-                        if (ok) {
-                            updateStatus(song, SongStatus.DONE, best.confidence, best.url, null)
-                            autoDone++
-                        } else {
-                            updateStatus(song, SongStatus.FAILED, best.confidence, best.url, "Write failed")
+                        when (writeResult) {
+                            is LrcWriteResult.Success, is LrcWriteResult.AlreadyExists -> {
+                                updateStatus(song, SongStatus.DONE, best.confidence, best.url, null)
+                                autoDone++
+                            }
+                            is LrcWriteResult.Failure -> updateStatus(
+                                song,
+                                SongStatus.FAILED,
+                                best.confidence,
+                                best.url,
+                                writeResult.message
+                            )
                         }
                     } else {
                         updateStatus(song, SongStatus.NEEDS_REVIEW, best.confidence, best.url, "Low confidence — review needed")
@@ -306,18 +322,41 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             _state.value = _state.value.copy(isManualSearching = true, manualError = null)
             try {
-                val ok = withContext(Dispatchers.IO) {
+                val writeResult = withContext(Dispatchers.IO) {
                     downloadUseCase.download(song, candidate, app.sessionStore.getOverwriteExisting())
                 }
-                if (ok) {
-                    updateStatus(song, SongStatus.DONE, candidate.confidence, candidate.url, null)
-                    dismissManualDialog()
-                    _state.value = _state.value.copy(message = "Downloaded ${song.fileBasename}.lrc")
-                } else {
-                    _state.value = _state.value.copy(
-                        isManualSearching = false,
-                        manualError = "Could not write the .lrc file"
-                    )
+                when (writeResult) {
+                    is LrcWriteResult.Success -> {
+                        updateStatus(song, SongStatus.DONE, candidate.confidence, candidate.url, null)
+                        dismissManualDialog()
+                        _state.value = _state.value.copy(
+                            message = "Download verified",
+                            downloadConfirmation = DownloadConfirmation(
+                                songName = song.fileBasename,
+                                savedPath = writeResult.displayPath,
+                                bytesWritten = writeResult.bytesWritten
+                            )
+                        )
+                    }
+                    is LrcWriteResult.AlreadyExists -> {
+                        updateStatus(song, SongStatus.DONE, candidate.confidence, candidate.url, null)
+                        dismissManualDialog()
+                        _state.value = _state.value.copy(
+                            message = "Lyrics file already exists",
+                            downloadConfirmation = DownloadConfirmation(
+                                songName = song.fileBasename,
+                                savedPath = writeResult.displayPath,
+                                bytesWritten = 0,
+                                alreadyExisted = true
+                            )
+                        )
+                    }
+                    is LrcWriteResult.Failure -> {
+                        _state.value = _state.value.copy(
+                            isManualSearching = false,
+                            manualError = writeResult.message
+                        )
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -337,6 +376,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             isManualSearching = false,
             manualError = null
         )
+    }
+
+    fun dismissDownloadConfirmation() {
+        _state.value = _state.value.copy(downloadConfirmation = null)
     }
 
     private suspend fun updateStatus(

@@ -13,8 +13,8 @@ android {
         applicationId = "com.man3ric.lyrical"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.1.5-mvp"
+        versionCode = 7
+        versionName = "0.1.6-mvp"
     }
 
     buildTypes {

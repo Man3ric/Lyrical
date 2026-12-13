@@ -1,5 +1,9 @@
 package com.man3ric.lyrical.ui.settings
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,6 +39,19 @@ fun SettingsScreen(onBack: () -> Unit) {
     var onlyMissing by remember { mutableStateOf(app.sessionStore.getShowOnlyMissingLrc()) }
     var smokedMode by remember { mutableStateOf(app.sessionStore.getSmokedMode()) }
     var loggedIn by remember { mutableStateOf(app.sessionStore.isLoggedIn()) }
+    var musicFolderUri by remember { mutableStateOf(app.sessionStore.getMusicFolderUri()) }
+    val folderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            app.sessionStore.saveMusicFolderUri(uri.toString())
+            musicFolderUri = uri.toString()
+        }
+    }
 
     Column(
         Modifier
@@ -81,6 +98,22 @@ fun SettingsScreen(onBack: () -> Unit) {
                 app.setSmokedMode(it)
             }
         )
+
+        Text("Lyrics storage", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (musicFolderUri == null) {
+                "No writable Music folder selected."
+            } else {
+                "Writable Music folder access is saved. Re-select it if downloads fail."
+            },
+            style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedButton(
+            onClick = { folderLauncher.launch(null) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (musicFolderUri == null) "Select Music folder" else "Change Music folder")
+        }
 
         SettingSwitch(
             title = "Overwrite existing .lrc files",

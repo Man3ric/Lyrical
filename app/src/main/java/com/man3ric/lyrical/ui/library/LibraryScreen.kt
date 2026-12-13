@@ -77,6 +77,13 @@ fun LibraryScreen(
         TrackPropertiesDialog(song = song, onDismiss = { propertySong = null })
     }
 
+    state.downloadConfirmation?.let { confirmation ->
+        DownloadCompleteDialog(
+            confirmation = confirmation,
+            onDismiss = viewModel::dismissDownloadConfirmation
+        )
+    }
+
     state.manualSong?.let { song ->
         ManualDownloadDialog(
             song = song,
@@ -246,6 +253,35 @@ private fun SongRow(
             }
         }
     }
+}
+
+@Composable
+private fun DownloadCompleteDialog(
+    confirmation: DownloadConfirmation,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(if (confirmation.alreadyExisted) "Lyrics already exist" else "Download complete")
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(confirmation.songName, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (confirmation.alreadyExisted) {
+                        "No new file was written because overwrite is disabled and this .lrc already exists."
+                    } else {
+                        "The .lrc file was written and verified (${confirmation.bytesWritten} bytes)."
+                    }
+                )
+                PropertyRow("Saved location", confirmation.savedPath)
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) { Text("OK") }
+        }
+    )
 }
 
 @Composable

@@ -3,6 +3,7 @@ package com.man3ric.lyrical.worker
 import android.content.Context
 import androidx.work.*
 import com.man3ric.lyrical.LyricalApp
+import com.man3ric.lyrical.data.storage.LrcWriteResult
 import com.man3ric.lyrical.data.storage.LrcWriter
 import com.man3ric.lyrical.domain.model.Song
 import com.man3ric.lyrical.domain.model.SongStatus
@@ -59,13 +60,21 @@ class BatchDownloadWorker(
                 when {
                     best == null -> dao.update(entity.copy(status = SongStatus.NOT_FOUND.name, errorMessage = "No match"))
                     best.confidence >= SearchLyricsUseCase.AUTO_THRESHOLD -> {
-                        val ok = download.download(song, best, app.sessionStore.getOverwriteExisting())
+                        val writeResult = download.download(
+                            song,
+                            best,
+                            app.sessionStore.getOverwriteExisting()
+                        )
                         dao.update(
                             entity.copy(
-                                status = if (ok) SongStatus.DONE.name else SongStatus.FAILED.name,
+                                status = when (writeResult) {
+                                    is LrcWriteResult.Success, is LrcWriteResult.AlreadyExists -> SongStatus.DONE.name
+                                    is LrcWriteResult.Failure -> SongStatus.FAILED.name
+                                },
                                 confidence = best.confidence,
                                 matchedUrl = best.url,
-                                matchedProvider = best.provider
+                                matchedProvider = best.provider,
+                                errorMessage = (writeResult as? LrcWriteResult.Failure)?.message
                             )
                         )
                     }
