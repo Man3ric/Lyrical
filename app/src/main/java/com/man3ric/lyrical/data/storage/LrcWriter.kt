@@ -72,15 +72,36 @@ class LrcWriter(private val context: Context, private val sessionStore: SessionS
             } else {
                 "${song.folderPath}/$lrcName"
             }
-            val existing = folder.listFiles().firstOrNull {
+            val folderFiles = folder.listFiles()
+            var existing = folderFiles.firstOrNull {
                 it.isFile && it.name.equals(lrcName, ignoreCase = true)
+            }
+
+            // Repair files created by v0.1.6, where text/plain allowed some document
+            // providers to silently append .txt to the requested .lrc display name.
+            if (existing == null) {
+                val legacyTxt = folderFiles.firstOrNull {
+                    it.isFile && it.name.equals("$lrcName.txt", ignoreCase = true)
+                }
+                if (legacyTxt != null && legacyTxt.renameTo(lrcName)) {
+                    existing = legacyTxt
+                }
             }
             if (existing != null && !overwrite) {
                 return LrcWriteResult.AlreadyExists(displayPath)
             }
 
-            val target = existing ?: folder.createFile("text/plain", lrcName)
+            // application/octet-stream prevents providers from inferring and appending .txt.
+            val target = existing ?: folder.createFile("application/octet-stream", lrcName)
                 ?: return LrcWriteResult.Failure("Android could not create $displayPath")
+            if (!target.name.equals(lrcName, ignoreCase = true)) {
+                val renamed = target.renameTo(lrcName)
+                if (!renamed || !target.name.equals(lrcName, ignoreCase = true)) {
+                    return LrcWriteResult.Failure(
+                        "Android changed the filename to ${target.name}. Could not enforce $lrcName."
+                    )
+                }
+            }
             val bytes = content.toByteArray(Charsets.UTF_8)
             val output = context.contentResolver.openOutputStream(target.uri, "wt")
                 ?: return LrcWriteResult.Failure("Android opened no output stream for $displayPath")
